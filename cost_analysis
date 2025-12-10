@@ -1,0 +1,47 @@
+# Login (if not already logged in)
+Connect-AzAccount
+
+# Get all subscriptions you have access to
+Write-Host "=== Your Accessible Subscriptions ===" -ForegroundColor Green
+$subs = Get-AzSubscription | Where-Object {$_.State -eq "Enabled"}
+$subs | Format-Table Name, Id, State
+
+# Analyze each subscription
+foreach ($sub in $subs) {
+    Write-Host "`n=== Analyzing Subscription: $($sub.Name) ===" -ForegroundColor Yellow
+    Set-AzContext -SubscriptionId $sub.Id | Out-Null
+    
+    try {
+        # Last month dates
+        $lastMonthStart = (Get-Date).AddMonths(-1).ToString("yyyy-MM-01")
+        $lastMonthEnd = (Get-Date).AddMonths(-1).AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd")
+        
+        Write-Host "Date Range: $lastMonthStart to $lastMonthEnd"
+        
+        # Get cost by resource group
+        Write-Host "`nTop 10 Resource Groups by Cost:" -ForegroundColor Cyan
+        $usage = Get-AzConsumptionUsageDetail -StartDate $lastMonthStart -EndDate $lastMonthEnd
+        
+        $usage | 
+            Group-Object ResourceGroup | 
+            Select-Object Name, @{N='Cost';E={[math]::Round(($_.Group | Measure-Object -Property PretaxCost -Sum).Sum, 2)}} |
+            Sort-Object Cost -Descending |
+            Select-Object -First 10 |
+            Format-Table -AutoSize
+        
+        # Get cost by resource type
+        Write-Host "`nTop 10 Services by Cost:" -ForegroundColor Cyan
+        $usage | 
+            Group-Object ConsumedService | 
+            Select-Object Name, @{N='Cost';E={[math]::Round(($_.Group | Measure-Object -Property PretaxCost -Sum).Sum, 2)}} |
+            Sort-Object Cost -Descending |
+            Select-Object -First 10 |
+            Format-Table -AutoSize
+            
+    } catch {
+        Write-Host "Error analyzing this subscription: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "You may not have Cost Management Reader permissions on this subscription." -ForegroundColor Red
+    }
+}
+
+Write-Host "`nAnalysis Complete!" -ForegroundColor Green
